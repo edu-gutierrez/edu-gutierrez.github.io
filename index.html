@@ -115,10 +115,37 @@ article[aria-labelledby="gl-title"] .gl-original img{display:block;width:100%;he
   grid.append(tile);tiles.push({tile,piece,sq});
  }
  const moveText = i => {if (!i) return 'Starting position'; const f=frames[i]; return Math.ceil(i/2)+(i%2?'. ':'… ')+(f.san||f.uci||'');};
- let idx=0;
+ let idx=null, replayAnimations=[];
+ const tileBySquare=new Map(tiles.map((t,n)=>[t.sq,{...t,n}]));
+ const motionOff=window.matchMedia('(prefers-reduced-motion: reduce)');
+ const cancelReplayMotion=()=>{for(const a of replayAnimations) a.cancel();replayAnimations=[];};
+ motionOff.addEventListener?.('change',()=>{if(motionOff.matches) cancelReplayMotion();});
  function display(i){
+  const oldIdx=idx;
   idx=Math.max(0,Math.min(frames.length-1,Number(i)||0));const f=frames[idx]; const squares=expand(f.fen).join(''); const uci=String(f.uci||'');
+  cancelReplayMotion();
   for(let n=0;n<64;n++) {const p=squares[n],{tile,piece,sq}=tiles[n]; piece.textContent=icons[p]||'';tile.classList.toggle('w',p!=='.'&&p===p.toUpperCase());tile.classList.toggle('b',p!=='.'&&p===p.toLowerCase());tile.classList.toggle('last',sq===uci.slice(0,2)||sq===uci.slice(2,4));}
+  if(oldIdx!==null && Math.abs(idx-oldIdx)===1 && !motionOff.matches && typeof Element.prototype.animate==='function'){
+   const forward=idx>oldIdx;
+   const move=String(frames[Math.max(idx,oldIdx)].uci||'').toLowerCase();
+   if(/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)){
+    const from=move.slice(0,2), to=move.slice(2,4);
+    const earlier=expand(frames[Math.min(idx,oldIdx)].fen).join('');
+    const later=expand(frames[Math.max(idx,oldIdx)].fen).join('');
+    const pairs=[[from,to]];
+    if(from[0]==='e' && from[1]===to[1] && /^[18]$/.test(from[1]) && /^[cg]$/.test(to[0]) && /^[kK]$/.test(earlier[tileBySquare.get(from).n])){
+     const rank=from[1],short=to[0]==='g',rFrom=(short?'h':'a')+rank,rTo=(short?'f':'d')+rank;
+     const rook=earlier[tileBySquare.get(rFrom).n];
+     if(/^[rR]$/.test(rook)&&later[tileBySquare.get(rTo).n]===rook) pairs.push([rFrom,rTo]);
+    }
+    for(const [a,b] of pairs){
+     const start=tileBySquare.get(forward?a:b),end=tileBySquare.get(forward?b:a);
+     if(!end.piece.textContent) continue;
+     const first=start.tile.getBoundingClientRect(),last=end.tile.getBoundingClientRect();
+     replayAnimations.push(end.piece.animate([{transform:'translate('+(first.left-last.left)+'px,'+(first.top-last.top)+'px)',zIndex:2},{transform:'translate(0,0)',zIndex:2}],{duration:150,easing:'ease-out'}));
+    }
+   }
+  }
   range.value=idx; range.setAttribute('aria-valuetext',moveText(idx));status.textContent=moveText(idx)+' · '+idx+' / '+(frames.length-1)+' half-moves';
   prev.setAttribute('aria-disabled',String(idx===0));next.setAttribute('aria-disabled',String(idx===frames.length-1));
  }
